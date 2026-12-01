@@ -6159,7 +6159,7 @@ class HttpCli(object):
         self.redirect("", "?h#cc")
         return True
 
-    def tx_404(self, is_403: bool = False, no_img_fallback: bool = False) -> bool:
+    def tx_404(self, is_403: bool = False) -> bool:
         rc = 404
         if self.args.vague_403:
             t = '<h1 id="n">404 not found &nbsp;┐( ´ -`)┌</h1><p id="o">or maybe you don\'t have access -- try a password or <a href="{}/?h">go home</a></p>'
@@ -6178,7 +6178,7 @@ class HttpCli(object):
             return True
 
         if "th" in self.ouparam and str(self.ouparam["th"])[:1] in "jw":
-            if no_img_fallback:
+            if self.uparam.get("no_fallback") is not None:
                 self.reply(b"", status=404, mime="")
                 return True
             else:
@@ -7356,11 +7356,7 @@ class HttpCli(object):
                                 pass
 
                     if is_dir:
-                        return (
-                            self.tx_404(no_img_fallback=True)
-                            if no_fallback
-                            else self.tx_svg("folder")
-                        )
+                        return self.tx_404() if no_fallback else self.tx_svg("folder")
 
                 thp = None
                 if self.thumbcli and not nothumb:
@@ -7370,7 +7366,7 @@ class HttpCli(object):
                         if ex.code == 500 and th_fmt[:1] in "jw":
                             self.log("failed to convert [%s]:\n%s" % (abspath, ex), 3)
                             return (
-                                self.tx_404(no_img_fallback=True)
+                                self.tx_404()
                                 if no_fallback
                                 else self.tx_svg("--error--\ncheck\nserver\nlog")
                             )
@@ -7384,18 +7380,10 @@ class HttpCli(object):
                 elif th_fmt in ACODE2_FMT:
                     raise Pebkac(415)
 
-                return (
-                    self.tx_404(no_img_fallback=True)
-                    if no_fallback
-                    else self.tx_ico(rem)
-                )
+                return self.tx_404() if no_fallback else self.tx_ico(rem)
 
         elif self.can_write and th_fmt is not None:
-            return (
-                self.tx_404(no_img_fallback=True)
-                if no_fallback
-                else self.tx_svg("upload\nonly")
-            )
+            return self.tx_404() if no_fallback else self.tx_svg("upload\nonly")
 
         if not self.can_read and self.can_get and self.avn:
             if not self.can_html:
@@ -7496,7 +7484,7 @@ class HttpCli(object):
             self.log("#wow #whoa")
 
         zi = vn.flags["du_iwho"]
-        free, total = (None,None)
+        free, total = (None, None)
         if zi and (
             zi == 9
             or (zi == 7 and self.uname != "*")
