@@ -304,7 +304,9 @@ class ThumbSrv(object):
             except:
                 pass
 
-        self.q: Queue[Optional[tuple[str, str, str, VFS]]] = Queue(self.nthr * 4)
+        self.q: Queue[Optional[tuple[str, tuple[str, str], str, VFS]]] = Queue(
+            self.nthr * 4
+        )
         for n in range(self.nthr):
             Daemon(self.worker, "thumb-{}-{}".format(n, self.nthr))
 
@@ -400,13 +402,20 @@ class ThumbSrv(object):
         w, h = vn.flags["thsize"].split("x")
         return int(w) * mul, int(h) * mul
 
-    def get(self, ptop: str, rem: str, mtime: float, fmt: str) -> Optional[str]:
+    def get(
+        self, ptop: str, rem: str, mtime: float, fmt: str, no_fallback: bool
+    ) -> Optional[str]:
         histpath = self.asrv.vfs.histtab.get(ptop)
         if not histpath:
             self.log("no histpath for %r" % (ptop,))
             return None
 
         tpath = thumb_path(histpath, rem, mtime, fmt, self.fmt_ffa)
+        tpath_spectrogram = (
+            tpath.rsplit(".", 1)[0] + ".spectrogram." + tpath.rsplit(".", 1)[1]
+        )
+
+        tpaths = (tpath, tpath_spectrogram)
         abspath = os.path.join(ptop, rem)
         cond = threading.Condition(self.mutex)
         do_conv = False
@@ -435,7 +444,7 @@ class ThumbSrv(object):
                 self.log("ptop %r not in %s" % (ptop, allvols), 3)
                 vn = self.asrv.vfs.all_aps[0][1][0]
 
-            self.q.put((abspath, tpath, fmt, vn))
+            self.q.put((abspath, tpaths, fmt, vn))
             self.log("conv %r :%s \033[0m%r" % (tpath, fmt, abspath), 6)
 
         while not self.stopping:
@@ -446,13 +455,14 @@ class ThumbSrv(object):
             with cond:
                 cond.wait(3)
 
-        try:
-            st = bos.stat(tpath)
-            if st.st_size:
-                self.poke(tpath)
-                return tpath
-        except:
-            pass
+        for p in (tpath,) if no_fallback else tpaths:
+            try:
+                st = bos.stat(p)
+                if st.st_size:
+                    self.poke(p)
+                    return p
+            except:
+                pass
 
         return None
 
@@ -541,7 +551,8 @@ class ThumbSrv(object):
             if not task:
                 break
 
-            abspath, tpath, fmt, vn = task
+            abspath, tpaths, fmt, vn = task
+            tpath, tpath_spectrogram = tpaths
             ext = abspath.split(".")[-1].lower()
             png_ok = False
             funs = []
@@ -621,7 +632,9 @@ class ThumbSrv(object):
                     if not png_ok and tpath.endswith(".png"):
                         raise Exception("png only allowed for waveforms")
 
-                    fun(ap_unpk, ttpath, fmt, vn)
+                    is_spectrogram = fun(ap_unpk, ttpath, fmt, vn)
+                    if is_spectrogram:
+                        tpath = tpath_spectrogram
                     conv_ok = True
                     break
                 except Exception as ex:
@@ -662,8 +675,8 @@ class ThumbSrv(object):
 
             untemp = []
             with self.mutex:
-                subs = self.busy[tpath]
-                del self.busy[tpath]
+                subs = self.busy[tpaths[0]]
+                del self.busy[tpaths[0]]
                 self.ram.pop(ttpath, None)
                 untemp = self.untemp.pop(ttpath, None) or []
 
@@ -910,7 +923,7 @@ class ThumbSrv(object):
                 "either pil or vips is needed to process embedded bitmap thumbnails in raw files"
             )
 
-    def conv_ffmpeg(self, abspath: str, tpath: str, fmt: str, vn: VFS) -> None:
+    def conv_ffmpeg(self, abspath: str, tpath: str, fmt: str, vn: VFS) -> bool | None:
         self.wait4ram(0.2, tpath)
         ret, raw, strms, ctnr = ffprobe(abspath, int(vn.flags["convt"] / 2))
         if not ret:
@@ -1142,7 +1155,7 @@ class ThumbSrv(object):
             abspath, tpath, fmt, vn, [], b"0:" + strm["index"].encode("ascii")
         )
 
-    def conv_spec(self, abspath: str, tpath: str, fmt: str, vn: VFS) -> None:
+    def conv_spec(self, abspath: str, tpath: str, fmt: str, vn: VFS) -> bool | None:
         ret, raw, strms, ctnr = ffprobe(abspath, int(vn.flags["convt"] / 2))
         if "ac" not in ret:
             raise Exception("not audio")
@@ -1229,6 +1242,7 @@ class ThumbSrv(object):
         # fmt: on
 
         self._ffmpeg_im_o(bap_out, vn, cmd)
+        return True
 
     def conv_mp3(self, abspath: str, tpath: str, fmt: str, vn: VFS) -> None:
         quality = self.args.q_mp3.lower()

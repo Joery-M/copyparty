@@ -50,7 +50,9 @@ class ThumbCli(object):
     def log(self, msg: str, c: Union[int, str] = 0) -> None:
         self.log_func("thumbcli", msg, c)
 
-    def get(self, dbv: VFS, rem: str, mtime: float, fmt: str) -> Optional[str]:
+    def get(
+        self, dbv: VFS, rem: str, mtime: float, fmt: str, no_fallback: bool
+    ) -> Optional[str]:
         ptop = dbv.realpath
         ext = rem.rsplit(".")[-1].lower()
         if ext not in self.thumbable or "dthumb" in dbv.flags:
@@ -135,11 +137,19 @@ class ThumbCli(object):
         tpath = thumb_path(histpath, rem, mtime, fmt, self.fmt_ffa)
         tpaths = [tpath]
         fmtc = fmt[:1]
+        basename = tpath.rsplit(".", 1)[0]
         if fmtc == "w" and fmt != "wav":
             # also check for jpg (maybe webp is unavailable)
-            tpaths.append(tpath.rsplit(".", 1)[0] + ".jpg")
+            tpaths.append(basename + ".jpg")
         elif fmtc == "x":
-            tpaths.append(tpath.rsplit(".", 1)[0] + ".webp")
+            tpaths.append(basename + ".webp")
+
+        if not no_fallback:
+            tpaths.append(basename + ".spectrogram." + tpath.rsplit(".", 1)[1])
+            if fmtc == "w" and fmt != "wav":
+                tpaths.append(basename + ".spectrogram.jpg")
+            elif fmtc == "x":
+                tpaths.append(basename + ".spectrogram.webp")
 
         ret = None
         abort = False
@@ -188,5 +198,5 @@ class ThumbCli(object):
         except Exception as ex:
             raise Pebkac(500, IOERROR % (ex,))
 
-        x = self.broker.ask("thumbsrv.get", ptop, rem, mtime, fmt)
+        x = self.broker.ask("thumbsrv.get", ptop, rem, mtime, fmt, no_fallback)
         return x.get()  # type: ignore
