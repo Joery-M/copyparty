@@ -1627,7 +1627,10 @@ class ThumbSrv(object):
 
             # thumb file
             try:
-                b64, ts, ext = f.split(".")
+                if ".spectrogram." in f:
+                    b64, ts, _spectrogram, ext = f.split(".")
+                else:
+                    b64, ts, ext = f.split(".")
                 if len(ts) > 8 and PTN_TS.match(ts):
                     ts = "yeahokay"
                 if len(b64) != 24 or len(ts) != 8 or ext not in exts:
