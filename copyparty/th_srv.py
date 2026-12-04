@@ -971,6 +971,8 @@ class ThumbSrv(object):
         bscale = scale.format(*list(res)).encode("utf-8")
         bap_in = fsenc(abspath)
         bap_out = fsenc(tpath)
+        hq = "^" in fmt
+        vf = [] if hq else [b"-vf", bscale]
         # fmt: off
         cmd = bwrap(HAVE_FFMPEG[0], bap_in, bap_out) + [
             b"-nostdin",
@@ -978,35 +980,53 @@ class ThumbSrv(object):
             b"-hide_banner"
         ] + seek + [
             b"-i", bap_in,
-            b"-map", imap,
-            b"-vf", bscale,
+            b"-map", imap
+        ] + vf + [
             b"-frames:v", b"1",
             b"-metadata:s:v:0", b"rotate=0",
         ]
         # fmt: on
 
-        self._ffmpeg_im_o(bap_out, vn, cmd)
+        self._ffmpeg_im_o(bap_out, vn, cmd, hq)
 
-    def _ffmpeg_im_o(self, tpath: bytes, vn: VFS, cmd: list[bytes]) -> None:
-        if tpath.endswith(b".jpg"):
-            cmd += [
-                b"-q:v",
-                FF_JPG_Q[vn.flags["th_qv"] // 5],  # default=??
-            ]
-        elif tpath.endswith(b".jxl"):
-            cmd += [
-                b"-q:v",
-                unicode(vn.flags["th_qvx"]).encode("ascii"),  # default=??
-                b"-effort:v",
-                b"7",  # default=7, 1=fast, 9=max, 9~=8 but slower
-            ]
+    def _ffmpeg_im_o(self, tpath: bytes, vn: VFS, cmd: list[bytes], hq=False) -> None:
+        if not hq:
+            if tpath.endswith(b".jpg"):
+                cmd += [
+                    b"-q:v",
+                    FF_JPG_Q[vn.flags["th_qv"] // 5],  # default=??
+                ]
+            elif tpath.endswith(b".jxl"):
+                cmd += [
+                    b"-q:v",
+                    unicode(vn.flags["th_qvx"]).encode("ascii"),  # default=??
+                    b"-effort:v",
+                    b"7",  # default=7, 1=fast, 9=max, 9~=8 but slower
+                ]
+            else:
+                cmd += [
+                    b"-q:v",
+                    unicode(vn.flags["th_qv"]).encode("ascii"),  # default=75
+                    b"-compression_level:v",
+                    b"6",  # default=4, 0=fast, 6=max
+                ]
         else:
-            cmd += [
-                b"-q:v",
-                unicode(vn.flags["th_qv"]).encode("ascii"),  # default=75
-                b"-compression_level:v",
-                b"6",  # default=4, 0=fast, 6=max
-            ]
+            if tpath.endswith(b".jpg"):
+                cmd += [b"-q:v", b"5"]
+            elif tpath.endswith(b".jxl"):
+                cmd += [
+                    b"-distance",
+                    b"2",  # default=??
+                    b"-effort:v",
+                    b"7",  # default=7, 1=fast, 9=max, 9~=8 but slower
+                ]
+            else:
+                cmd += [
+                    b"-q:v",
+                    b"80",  # default=75
+                    b"-compression_level:v",
+                    b"4",  # default=4, 0=fast, 6=max
+                ]
 
         cmd.append(tpath)
         self._run_ff(cmd, vn, "convt")

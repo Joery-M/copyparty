@@ -121,6 +121,9 @@ class ThumbCli(object):
                 sfmt += "3" if "y" in vf_th3x else ""
             else:
                 sfmt += "3" if "3" in fmt else ""
+                
+            if "^" in fmt:
+                sfmt += "^"
 
             fmt = sfmt
 
